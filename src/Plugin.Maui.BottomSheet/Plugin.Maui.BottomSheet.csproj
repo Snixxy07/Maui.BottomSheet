@@ -1,15 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-		<TargetFrameworks>
-			$(LegacyNETVersion);
-			$(LegacyNETVersion)-ios;
-			$(LegacyNETVersion)-android;
-			$(LegacyNETVersion)-maccatalyst;
-			$(NETVersion);
-			$(NETVersion)-ios;
-			$(NETVersion)-android;
-			$(NETVersion)-maccatalyst
-		</TargetFrameworks>
+		<TargetFrameworks>$(NETVersion);$(NETVersion)-ios;$(NETVersion)-android</TargetFrameworks>
 		<!-- We only target Android and iOS, so we don't need Windows target compilation which fails because Plugin.BottomSheet.Windows is not in our slnx -->
 		<!-- <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);$(NETVersion)-windows$(WindowsVersion);$(LegacyNETVersion)-windows$(WindowsVersion)</TargetFrameworks> -->
 		

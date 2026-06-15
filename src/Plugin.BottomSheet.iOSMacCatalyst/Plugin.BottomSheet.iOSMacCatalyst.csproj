@@ -1,11 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <TargetFrameworks>
-            $(NETVersion)-ios;
-            $(NETVersion)-maccatalyst;
-            $(LegacyNETVersion)-ios;
-            $(LegacyNETVersion)-maccatalyst;
-        </TargetFrameworks>
+        <TargetFrameworks>$(NETVersion)-ios</TargetFrameworks>
 
         <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
 

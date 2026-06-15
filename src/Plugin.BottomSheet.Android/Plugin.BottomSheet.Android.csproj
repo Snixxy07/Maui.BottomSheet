@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFrameworks>$(NETVersion)-android;$(LegacyNETVersion)-android;</TargetFrameworks>
+        <TargetFrameworks>$(NETVersion)-android</TargetFrameworks>
 
         <SupportedOSPlatformVersion>21.0</SupportedOSPlatformVersion>
     </PropertyGroup>

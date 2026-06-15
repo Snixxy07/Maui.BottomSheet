@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFrameworks>$(NETVersion);$(LegacyNETVersion);</TargetFrameworks>
+        <TargetFrameworks>$(NETVersion)</TargetFrameworks>
         <PackageId>$(AssemblyName).Core</PackageId>
         <Product>$(AssemblyName).Core</Product>
     </PropertyGroup>
