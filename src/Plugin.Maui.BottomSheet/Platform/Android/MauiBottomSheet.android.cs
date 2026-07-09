@@ -136,9 +136,9 @@ public sealed class MauiBottomSheet : AndroidView, IReloadHandler
         SetIsCancelable();
         SetIsDraggable();
         SetCurrentState();
-        SetSizeMode();
 
         _bottomSheet.SetContentView(_virtualView.ContainerView.ToPlatform(_mauiContext));
+        SetSizeMode();
 
         SetBottomSheetBackgroundColor();
         SetHalfExpandedRatio();
