@@ -506,16 +506,12 @@ public sealed class BottomSheetDialog : Google.Android.Material.BottomSheet.Bott
 
         TaskCompletionSource taskCompletionSource = new();
 
-        EventHandler @event = null!;
-        @event = (s, e) =>
+        DismissEvent += (_, _) =>
         {
             _content?.RemoveFromParent();
 
-            ((BottomSheetDialog)s!).DismissEvent -= @event;
-
             _ = taskCompletionSource.TrySetResult();
         };
-        DismissEvent += @event;
 
         // Googles BottomSheetDialog has a slide down/ fade out animation.
         // This means the dialog itself is sliding up from the bottom. Changing the background may look weird as described in #184.
