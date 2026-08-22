@@ -70,5 +70,9 @@
     <ItemGroup>
       <ProjectReference Include="..\Plugin.BottomSheet\Plugin.BottomSheet.csproj" />
     </ItemGroup>
+	
+    <ItemGroup>
+      <PackageVersion Update="Microsoft.Maui.Controls" Version="10.0.100" />
+    </ItemGroup>
 
 </Project>

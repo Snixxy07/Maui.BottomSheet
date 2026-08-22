@@ -33,4 +33,8 @@
 			<_Parameter1>Plugin.Maui.BottomSheet</_Parameter1>
 		</AssemblyAttribute>
 	</ItemGroup>
+	
+	<ItemGroup>
+	  <PackageVersion Update="Xamarin.Google.Android.Material" Version="1.14.0.6" />
+	</ItemGroup>
 </Project>
