@@ -56,6 +56,11 @@
     </ItemGroup>
 	
     <ItemGroup Condition="$(TargetFramework.EndsWith('android'))">
+      <!-- Align MAUI's older AndroidX dependencies with the Material binding. -->
+      <PackageReference Include="Xamarin.AndroidX.Activity.Ktx" />
+      <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" />
+      <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" />
+      <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" />
       <ProjectReference Include="..\Plugin.BottomSheet.Android\Plugin.BottomSheet.Android.csproj" />
     </ItemGroup>
 
@@ -70,9 +75,4 @@
     <ItemGroup>
       <ProjectReference Include="..\Plugin.BottomSheet\Plugin.BottomSheet.csproj" />
     </ItemGroup>
-	
-    <ItemGroup>
-      <PackageVersion Update="Microsoft.Maui.Controls" Version="10.0.100" />
-    </ItemGroup>
-
 </Project>

@@ -32,6 +32,10 @@
     <PackageVersion Include="AppleDev" Version="0.6.6" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.StartsWith('$(NETVersion)')) and $(TargetFramework.EndsWith('android'))">
+    <PackageVersion Include="Xamarin.AndroidX.Activity.Ktx" Version="1.13.0.1" />
+    <PackageVersion Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
+    <PackageVersion Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" />
+    <PackageVersion Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
     <PackageVersion Include="Xamarin.Google.Android.Material" Version="1.12.0.5" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.StartsWith('$(LegacyNETVersion)')) and $(TargetFramework.EndsWith('android'))">
@@ -41,6 +45,6 @@
     <PackageVersion Include="Microsoft.Maui.Controls" Version="9.0.21" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.StartsWith('$(NETVersion)'))">
-    <PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.10" />
+    <PackageVersion Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
   </ItemGroup>
 </Project>
