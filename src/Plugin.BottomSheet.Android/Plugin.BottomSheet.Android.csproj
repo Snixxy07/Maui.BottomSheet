@@ -3,7 +3,7 @@
     <PropertyGroup>
         <TargetFrameworks>$(NETVersion)-android</TargetFrameworks>
 
-        <SupportedOSPlatformVersion>21.0</SupportedOSPlatformVersion>
+        <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
     </PropertyGroup>
 
     <ItemGroup>

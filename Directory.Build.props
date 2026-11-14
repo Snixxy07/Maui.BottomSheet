@@ -4,8 +4,8 @@
 		<WindowsVersion>10.0.19041.0</WindowsVersion>
 		
 		<LegacyNETVersion>net9.0</LegacyNETVersion>
-		<NETVersion>net10.0</NETVersion>
-		<MauiVersion>10.0.120</MauiVersion>
+		<NETVersion>net11.0</NETVersion>
+		<MauiVersion>11.0.10</MauiVersion>
 
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
