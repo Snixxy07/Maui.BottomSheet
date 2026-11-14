@@ -107,11 +107,6 @@ public sealed class BottomSheetNavigationService : IBottomSheetNavigationService
 
         bottomSheet.Closed += OnClose;
 
-        if (bottomSheet is Element element)
-        {
-            page.AddLogicalChild(element);
-        }
-
         if (viewModel is not null)
         {
             bottomSheet.BindingContext = viewModel;
@@ -213,32 +208,29 @@ public sealed class BottomSheetNavigationService : IBottomSheetNavigationService
             }
             else
             {
-                _bottomSheetStack.Current.Closed -= OnClose;
-
-                if (_bottomSheetStack.Current is Element element)
-                {
-                    _bottomSheetStack.Current.Parent.RemoveLogicalChild(element);
-                }
-
-                if (_bottomSheetStack.Current.Handler is Handlers.BottomSheetHandler bottomSheetHandler)
-                {
-                    await bottomSheetHandler.CloseAsync().ConfigureAwait(true);
-                }
-
-                if (_bottomSheetStack.Current.Parent is not Layout layoutParent)
+                IBottomSheet bottomSheet = _bottomSheetStack.Current;
+                if (bottomSheet.Parent is not Layout layoutParent)
                 {
                     throw new InvalidOperationException("BottomSheet.Parent must be a Layout. If you see this open a GitHub issue.");
                 }
 
-                layoutParent.Remove(_bottomSheetStack.Current);
-                _bottomSheetStack.Current.Handler?.DisconnectHandler();
-                IBottomSheet bottomSheet = _bottomSheetStack.Remove();
+                Page? page = bottomSheet.GetPageParent();
+                bottomSheet.Closed -= OnClose;
+
+                if (bottomSheet.Handler is Handlers.BottomSheetHandler bottomSheetHandler)
+                {
+                    await bottomSheetHandler.CloseAsync().ConfigureAwait(true);
+                }
+
+                layoutParent.Remove(bottomSheet);
+                bottomSheet.Handler?.DisconnectHandler();
+                _bottomSheetStack.Remove();
 
                 MvvmHelpers.OnNavigatedFrom(bottomSheet, parameters);
 
                 if (_bottomSheetStack.IsEmpty)
                 {
-                    MvvmHelpers.OnNavigatedTo(bottomSheet.GetPageParent(), parameters);
+                    MvvmHelpers.OnNavigatedTo(page, parameters);
                 }
                 else
                 {
