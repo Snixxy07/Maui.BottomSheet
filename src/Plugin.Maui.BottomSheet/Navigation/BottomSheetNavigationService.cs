@@ -158,18 +158,21 @@ public sealed class BottomSheetNavigationService : IBottomSheetNavigationService
                     _bottomSheetStack.Add(bottomSheet);
                     _bottomSheetStack.Current.IsOpen = true;
 
-                    TaskCompletionSource taskCompletionSource = new();
-                    EventHandler @event = null!;
-
-                    @event = (s, e) =>
+                    if (bottomSheet.ContainerView.IsLoaded == false)
                     {
-                        ((View)s!).Loaded -= @event;
-                        _ = taskCompletionSource.TrySetResult();
-                    };
+                        TaskCompletionSource taskCompletionSource = new();
+                        EventHandler @event = null!;
 
-                    bottomSheet.ContainerView.Loaded += @event;
+                        @event = (s, e) =>
+                        {
+                            ((View)s!).Loaded -= @event;
+                            _ = taskCompletionSource.TrySetResult();
+                        };
 
-                    await taskCompletionSource.Task.ConfigureAwait(true);
+                        bottomSheet.ContainerView.Loaded += @event;
+
+                        await taskCompletionSource.Task.ConfigureAwait(true);
+                    }
                 }
             }
         }

@@ -35,6 +35,12 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     private bool _isRestoringOldState;
     private ICollection<BottomSheetState> _states = [];
     private bool _addedLargeDetentSentinelForCustomDetent;
+    private Task? _openTask;
+    private Task? _closeTask;
+    private bool _isOpening;
+    private bool _isClosing;
+    private bool _isDisposed;
+    private bool _cancelRequestedDuringPresentation;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BottomSheet"/> class.
@@ -65,8 +71,20 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
         _dimViewGestureRecognizer = new UITapGestureRecognizer(tap =>
         {
             if (tap.State == UIGestureRecognizerState.Ended
+                && _isClosing == false
+                && IsBeingDismissed == false
                 && SheetPresentationController?.Delegate is not null)
             {
+                if (_isOpening || IsBeingPresented || IsOpen == false)
+                {
+                    if (ModalInPresentation == false)
+                    {
+                        _cancelRequestedDuringPresentation = true;
+                    }
+
+                    return;
+                }
+
                 SheetPresentationController.Delegate.ShouldDismiss(SheetPresentationController);
                 SheetPresentationController.Delegate.DidAttemptToDismiss(SheetPresentationController);
             }
@@ -260,13 +278,15 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     {
         get
         {
-            if (PresentationController is null)
+            if (PresentationController is not UIPresentationController presentationController
+                || presentationController.ContainerView is null
+                || presentationController.PresentedView is not UIView presentedView)
             {
                 return new(0, 0, 0, 0);
             }
 
-            CGRect frame = PresentationController.FrameOfPresentedViewInContainerView;
-            frame.Y -= PresentationController.PresentedView.LayoutMargins.Top;
+            CGRect frame = presentationController.FrameOfPresentedViewInContainerView;
+            frame.Y -= presentedView.LayoutMargins.Top;
 
             return new Rect(frame.X, frame.Y, frame.Width, frame.Height);
         }
@@ -336,7 +356,7 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
 
         UpdateLargestUndimmedDetentIdentifier();
         ApplyBackgroundColor();
-        ApplyWindowBackgroundColor();
+        ApplyWindowBackgroundColor(this.GetTransitionCoordinator(), animated);
 
         if (UsesUndimmedBackdropOnIos())
         {
@@ -350,12 +370,10 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
         }
 
         if (GetBackdropView() is UIView view
-            && view.GestureRecognizers is UIGestureRecognizer[] gestureRecognizers)
+            && view.GestureRecognizers is UIGestureRecognizer[] gestureRecognizers
+            && gestureRecognizers.FirstOrDefault(gesture => gesture is UITapGestureRecognizer && ReferenceEquals(gesture, _dimViewGestureRecognizer) == false) is UITapGestureRecognizer defaultGestureRecognizer)
         {
-            if (gestureRecognizers.FirstOrDefault() is UITapGestureRecognizer defaultGestureRecognizer)
-            {
-                defaultGestureRecognizer.Enabled = false;
-            }
+            defaultGestureRecognizer.Enabled = false;
         }
 
         if (_iosLeafTouchBlockerView is UIView touchBlockerView)
@@ -389,6 +407,25 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     }
 
     /// <summary>
+    /// Called after the view has disappeared from the screen.
+    /// </summary>
+    /// <param name="animated">Indicates whether the disappearance of the view was animated.</param>
+    public override void ViewDidDisappear(bool animated)
+    {
+        base.ViewDidDisappear(animated);
+
+        if (IsBeingDismissed || PresentingViewController is null)
+        {
+            StopAndDisposeIosBlurAnimator(finishCurrent: true);
+
+            if (_iosBlurBackgroundView is not null)
+            {
+                _iosBlurBackgroundView.Effect = null;
+            }
+        }
+    }
+
+    /// <summary>
     /// Notifies the view controller that its view has just laid out its subviews.
     /// </summary>
     [SuppressMessage("Major Code Smell", "S1066:Mergeable \"if\" statements should be combined", Justification = "Improve readability.")]
@@ -396,6 +433,11 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     public override void ViewDidLayoutSubviews()
     {
         base.ViewDidLayoutSubviews();
+
+        if (_isDisposed)
+        {
+            return;
+        }
 
         if (_sizeMode == BottomSheetSizeMode.FitToContent)
         {
@@ -444,34 +486,71 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     /// </summary>
     /// <param name="window">The window to which the bottom sheet is attached.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "Awaits in-flight presentation task on the UI thread.")]
     public async Task OpenAsync(UIWindow? window)
     {
-        InitSheetPresentationController();
-
-        if (window?.CurrentViewController() is UIViewController parent)
+        if (_openTask is not null)
         {
-            await parent.PresentViewControllerAsync(this, true).ConfigureAwait(true);
+            await _openTask.ConfigureAwait(true);
+            return;
         }
 
-        IsOpen = ReferenceEquals(View?.Window?.CurrentViewController(), this);
+        if (IsOpen || _isDisposed)
+        {
+            return;
+        }
+
+        _isOpening = true;
+        _cancelRequestedDuringPresentation = false;
+
+        Task openTask = OpenCoreAsync(window);
+        _openTask = openTask;
+
+        try
+        {
+            await openTask.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_openTask, openTask))
+            {
+                _openTask = null;
+            }
+
+            _isOpening = false;
+        }
     }
 
     /// <summary>
     /// Closes the bottom sheet asynchronously.
     /// </summary>
     /// <returns>A task representing the asynchronous operation.</returns>
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "Awaits in-flight dismissal task on the UI thread.")]
     public async Task CloseAsync()
     {
-        await DismissViewControllerAsync(true).ConfigureAwait(true);
-
-        if (ViewControllers?.First(x => x is BottomSheetContainerViewController) is BottomSheetContainerViewController
-            container)
+        if (_closeTask is not null)
         {
-            container.RemoveFromParentViewController();
-            container.Dispose();
+            await _closeTask.ConfigureAwait(true);
+            return;
         }
 
-        IsOpen = false;
+        _isClosing = true;
+        Task closeTask = CloseCoreAsync();
+        _closeTask = closeTask;
+
+        try
+        {
+            await closeTask.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_closeTask, closeTask))
+            {
+                _closeTask = null;
+            }
+
+            _isClosing = false;
+        }
     }
 
     /// <summary>
@@ -479,7 +558,35 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     /// </summary>
     public void Cancel()
     {
+        if (_isClosing || IsBeingDismissed)
+        {
+            return;
+        }
+
+        if (_isOpening || IsBeingPresented || IsOpen == false)
+        {
+            _cancelRequestedDuringPresentation = true;
+            return;
+        }
+
         _eventManager.RaiseEvent(this, EventArgs.Empty, nameof(Canceled));
+    }
+
+    /// <summary>
+    /// Consumes a pending cancel request recorded while presentation was in progress.
+    /// </summary>
+    /// <returns><c>true</c> if a cancel request was pending and can still be processed; otherwise, <c>false</c>.</returns>
+    internal bool TryConsumePendingCancelRequest()
+    {
+        if (_cancelRequestedDuringPresentation == false)
+        {
+            return false;
+        }
+
+        _cancelRequestedDuringPresentation = false;
+        return ModalInPresentation == false
+            && _isClosing == false
+            && IsBeingDismissed == false;
     }
 
     /// <summary>
@@ -495,6 +602,9 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
             return;
         }
 
+        _isDisposed = true;
+        _cancelRequestedDuringPresentation = false;
+
         _peekDetent.Dispose();
         _mediumDetent.Dispose();
         _largeDetent.Dispose();
@@ -506,15 +616,56 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
 
         RemoveIosLeafTouchBlockerView();
         _iosLeafTouchBlockerView?.Dispose();
+        _iosLeafTouchBlockerView = null;
         _dimViewGestureRecognizer.Dispose();
         StopAndDisposeIosBlurAnimator(finishCurrent: true);
         _iosBlurBackgroundView?.RemoveFromSuperview();
         _iosBlurBackgroundView?.Dispose();
+        _iosBlurBackgroundView = null;
 
         if (IsOpen)
         {
             _containerViewController?.Dispose();
         }
+    }
+
+    private async Task OpenCoreAsync(UIWindow? window)
+    {
+        InitSheetPresentationController();
+
+        if (window?.CurrentViewController() is UIViewController parent
+            && ReferenceEquals(parent, this) == false)
+        {
+            await parent.PresentViewControllerAsync(this, true).ConfigureAwait(true);
+        }
+
+        IsOpen = ReferenceEquals(View?.Window?.CurrentViewController(), this);
+    }
+
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "Awaits in-flight presentation task before dismissing on the UI thread.")]
+    private async Task CloseCoreAsync()
+    {
+        _cancelRequestedDuringPresentation = false;
+
+        if (_openTask is not null)
+        {
+            await _openTask.ConfigureAwait(true);
+        }
+
+        if (PresentingViewController is not null
+            && IsBeingDismissed == false)
+        {
+            await DismissViewControllerAsync(true).ConfigureAwait(true);
+        }
+
+        if (ViewControllers?.FirstOrDefault(x => x is BottomSheetContainerViewController) is BottomSheetContainerViewController
+            container)
+        {
+            container.RemoveFromParentViewController();
+            container.Dispose();
+        }
+
+        IsOpen = false;
     }
 
     /// <summary>
@@ -550,7 +701,7 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     /// <summary>
     /// Applies the specified color as the background color for the application window.
     /// </summary>
-    private void ApplyWindowBackgroundColor()
+    private void ApplyWindowBackgroundColor(IUIViewControllerTransitionCoordinator? coordinator = null, bool animated = true)
     {
         // On iOS, use a custom blur overlay instead of the default dimming color.
         if (OperatingSystem.IsIOS()
@@ -560,7 +711,7 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
             {
                 dimmingView.BackgroundColor = UIColor.Clear;
                 EnsureIosBlurBackgroundView(dimmingView);
-                AnimateIosBlurEffect(IsModal, null, animated: true);
+                AnimateIosBlurEffect(IsModal, coordinator, animated: animated);
             }
 
             return;
@@ -719,8 +870,10 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
             return null;
         }
 
-        return subviews.FirstOrDefault(static view =>
-                   view.GestureRecognizers?.Any(static gesture => gesture is UITapGestureRecognizer) == true)
+        return subviews.FirstOrDefault(view =>
+                   ReferenceEquals(view, _iosLeafTouchBlockerView) == false
+                   && view.GestureRecognizers?.Any(static gesture => gesture is UITapGestureRecognizer) == true)
+            ?? subviews.FirstOrDefault(view => ReferenceEquals(view, _iosLeafTouchBlockerView) == false)
             ?? subviews[0];
     }
 
@@ -962,13 +1115,21 @@ public sealed class BottomSheet : UINavigationController, IEnumerable<UIView>
     /// <param name="e">The event arguments.</param>
     private void BottomSheetDelegateOnConfirmDismiss(object? sender, EventArgs e)
     {
-        if (ModalInPresentation == false)
+        if (ModalInPresentation || _isClosing || IsBeingDismissed)
         {
-            _eventManager.RaiseEvent(
-                this,
-                e,
-                nameof(Canceled));
+            return;
         }
+
+        if (_isOpening || IsBeingPresented || IsOpen == false)
+        {
+            _cancelRequestedDuringPresentation = true;
+            return;
+        }
+
+        _eventManager.RaiseEvent(
+            this,
+            e,
+            nameof(Canceled));
     }
 
     /// <summary>

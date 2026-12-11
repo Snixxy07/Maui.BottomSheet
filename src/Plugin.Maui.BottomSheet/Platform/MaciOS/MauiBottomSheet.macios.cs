@@ -22,6 +22,9 @@ public sealed class MauiBottomSheet : UIView, IEnumerable<UIView>, IReloadHandle
     private IBottomSheet? _virtualView;
 
     private bool _isAttachedToWindow;
+    private Task? _openTask;
+    private Task? _closeTask;
+    private bool _isHandlingCancel;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MauiBottomSheet"/> class.
@@ -114,103 +117,123 @@ public sealed class MauiBottomSheet : UIView, IEnumerable<UIView>, IReloadHandle
     /// Opens the bottom sheet asynchronously, initializing the required states and configurations.
     /// </summary>
     /// <returns>A task representing the asynchronous operation.</returns>
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "Awaits in-flight sheet open/close task on the UI thread.")]
     public async Task OpenAsync()
     {
-        if (_virtualView is null)
+        if (_openTask is not null)
+        {
+            await _openTask.ConfigureAwait(true);
+            return;
+        }
+
+        if (_closeTask is not null)
+        {
+            await _closeTask.ConfigureAwait(true);
+        }
+
+        if (_virtualView is null
+            || _bottomSheet?.IsOpen == true)
         {
             return;
         }
 
-        if (!_isAttachedToWindow)
+        Task openTask = OpenCoreAsync();
+        _openTask = openTask;
+
+        try
         {
-            using CancellationTokenSource cts = new(TimeSpan.FromSeconds(20));
-            await _isAttachedToWindowTcs.Task.WaitAsync(cts.Token).ConfigureAwait(true);
+            await openTask.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_openTask, openTask))
+            {
+                _openTask = null;
+            }
         }
 
-        _bottomSheet = new Plugin.BottomSheet.iOSMacCatalyst.BottomSheet();
-        _bottomSheet.StateChanged += BottomSheetOnStateChanged;
-        _bottomSheet.Canceled += BottomSheetOnCanceled;
-        _bottomSheet.FrameChanged += BottomSheetOnFrameChanged;
-        _bottomSheet.LayoutChanged += BottomSheetOnLayoutChanged;
-
-        if (_virtualView.SizeMode == BottomSheetSizeMode.States)
+        if (_bottomSheet is Plugin.BottomSheet.iOSMacCatalyst.BottomSheet openedSheet
+            && openedSheet.IsOpen
+            && openedSheet.TryConsumePendingCancelRequest())
         {
-            SetStates();
-            SetCurrentState();
+            CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+            {
+                if (ReferenceEquals(_bottomSheet, openedSheet)
+                    && openedSheet.IsOpen)
+                {
+                    openedSheet.Cancel();
+                }
+            });
         }
-        else
-        {
-            SetSizeMode();
-        }
-
-        SetIsCancelable();
-
-        SetWindowBackgroundColor();
-        SetBottomSheetBackgroundColor();
-        SetIsModal();
-        SetCornerRadius();
-
-        UIView view = _virtualView.ContainerView.ToPlatform(_mauiContext);
-        view.UpdateAutomationId(_virtualView);
-
-        _bottomSheet.SetContentView(view);
-
-        _virtualView.OnOpeningBottomSheet();
-
-        await _bottomSheet.OpenAsync(Window).ConfigureAwait(true);
-
-        SetPeekHeight();
-        SetFrame();
-        SetIsDraggable();
-
-        _virtualView.OnOpenedBottomSheet();
     }
 
     /// <summary>
     /// Closes the bottom sheet asynchronously.
     /// </summary>
     /// <returns>A task representing the asynchronous close operation.</returns>
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "Awaits in-flight sheet open/close task on the UI thread.")]
     public async Task CloseAsync()
     {
+        if (_closeTask is not null)
+        {
+            await _closeTask.ConfigureAwait(true);
+            return;
+        }
+
+        if (_openTask is not null)
+        {
+            await _openTask.ConfigureAwait(true);
+        }
+
         if (_bottomSheet is null
             || _virtualView is null)
         {
             return;
         }
 
-        _virtualView.OnClosingBottomSheet();
+        Task closeTask = CloseCoreAsync();
+        _closeTask = closeTask;
 
-        _bottomSheet.StateChanged -= BottomSheetOnStateChanged;
-        _bottomSheet.Canceled -= BottomSheetOnCanceled;
-        _bottomSheet.FrameChanged -= BottomSheetOnFrameChanged;
-        _bottomSheet.LayoutChanged -= BottomSheetOnLayoutChanged;
-        _bottomSheet.FitToContentCalculation = null;
-
-        await _bottomSheet.CloseAsync().ConfigureAwait(true);
-
-        SetFrame(true);
-        _virtualView.OnClosedBottomSheet();
-
-        _bottomSheet.Dispose();
-        _bottomSheet = null;
+        try
+        {
+            await closeTask.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_closeTask, closeTask))
+            {
+                _closeTask = null;
+            }
+        }
     }
 
     /// <summary>
     /// Sets the open state of the bottom sheet asynchronously based on its virtual view configuration.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "Awaits in-flight sheet open task on the UI thread.")]
     public async Task SetIsOpenAsync()
     {
         if (_virtualView?.IsOpen == true)
         {
-            if (_bottomSheet?.IsOpen == false
-                || _bottomSheet is null)
+            if (_openTask is not null)
+            {
+                await _openTask.ConfigureAwait(true);
+                return;
+            }
+
+            if (_bottomSheet?.IsOpen != true)
             {
                 await OpenAsync().ConfigureAwait(true);
             }
         }
         else
         {
+            if (_openTask is not null)
+            {
+                await _openTask.ConfigureAwait(true);
+            }
+
             if (_bottomSheet?.IsOpen == true)
             {
                 Cancel();
@@ -391,6 +414,91 @@ public sealed class MauiBottomSheet : UIView, IEnumerable<UIView>, IReloadHandle
         base.Dispose(disposing);
     }
 
+    private async Task OpenCoreAsync()
+    {
+        if (_virtualView is null)
+        {
+            return;
+        }
+
+        if (!_isAttachedToWindow)
+        {
+            using CancellationTokenSource cts = new(TimeSpan.FromSeconds(20));
+            await _isAttachedToWindowTcs.Task.WaitAsync(cts.Token).ConfigureAwait(true);
+        }
+
+        _bottomSheet = new Plugin.BottomSheet.iOSMacCatalyst.BottomSheet();
+        _bottomSheet.StateChanged += BottomSheetOnStateChanged;
+        _bottomSheet.Canceled += BottomSheetOnCanceled;
+        _bottomSheet.FrameChanged += BottomSheetOnFrameChanged;
+        _bottomSheet.LayoutChanged += BottomSheetOnLayoutChanged;
+
+        if (_virtualView.SizeMode == BottomSheetSizeMode.States)
+        {
+            SetStates();
+            SetCurrentState();
+        }
+        else
+        {
+            SetSizeMode();
+        }
+
+        SetIsCancelable();
+
+        SetWindowBackgroundColor();
+        SetBottomSheetBackgroundColor();
+        SetIsModal();
+        SetCornerRadius();
+
+        UIView view = _virtualView.ContainerView.ToPlatform(_mauiContext);
+        view.UpdateAutomationId(_virtualView);
+
+        _bottomSheet.SetContentView(view);
+
+        _virtualView.OnOpeningBottomSheet();
+
+        await _bottomSheet.OpenAsync(Window).ConfigureAwait(true);
+
+        SetPeekHeight();
+        SetFrame();
+        SetIsDraggable();
+
+        _virtualView.OnOpenedBottomSheet();
+    }
+
+    private async Task CloseCoreAsync()
+    {
+        Plugin.BottomSheet.iOSMacCatalyst.BottomSheet? bottomSheet = _bottomSheet;
+        IBottomSheet? virtualView = _virtualView;
+
+        if (bottomSheet is null
+            || virtualView is null)
+        {
+            return;
+        }
+
+        virtualView.OnClosingBottomSheet();
+
+        bottomSheet.StateChanged -= BottomSheetOnStateChanged;
+        bottomSheet.Canceled -= BottomSheetOnCanceled;
+        bottomSheet.FrameChanged -= BottomSheetOnFrameChanged;
+        bottomSheet.LayoutChanged -= BottomSheetOnLayoutChanged;
+        bottomSheet.FitToContentCalculation = null;
+
+        await bottomSheet.CloseAsync().ConfigureAwait(true);
+
+        SetFrame(true);
+
+        if (ReferenceEquals(_bottomSheet, bottomSheet))
+        {
+            _bottomSheet = null;
+        }
+
+        virtualView.OnClosedBottomSheet();
+
+        bottomSheet.Dispose();
+    }
+
     /// <summary>
     /// Handles the state change event for the bottom sheet and updates the associated virtual view and bottom sheet state.
     /// </summary>
@@ -413,13 +521,27 @@ public sealed class MauiBottomSheet : UIView, IEnumerable<UIView>, IReloadHandle
     /// <param name="sender">The source of the event.</param>
     /// <param name="e">The event arguments indicating the cancellation event.</param>
     [SuppressMessage("Usage", "VSTHRD100: Avoid async void methods", Justification = "Is okay here.")]
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "Awaits in-flight sheet open task on the UI thread.")]
     [SuppressMessage("Design", "CA1031: Do not catch general exception types", Justification = "Catch all exceptions to prevent crash.")]
     private async void BottomSheetOnCanceled(object? sender, EventArgs e)
     {
+        if (_isHandlingCancel)
+        {
+            return;
+        }
+
+        _isHandlingCancel = true;
+
         try
         {
+            if (_openTask is not null)
+            {
+                await _openTask.ConfigureAwait(true);
+            }
+
             if (_virtualView is null
-                || _bottomSheet is null)
+                || _bottomSheet is null
+                || _bottomSheet.IsOpen == false)
             {
                 return;
             }
@@ -449,16 +571,24 @@ public sealed class MauiBottomSheet : UIView, IEnumerable<UIView>, IReloadHandle
                 }
             }
 
-            if (closed == false)
+            if (closed == false
+                && _bottomSheet is not null)
             {
                 _bottomSheet.State = _virtualView.CurrentState;
             }
 
-            _virtualView.IsOpen = closed == false;
+            if (_virtualView is not null)
+            {
+                _virtualView.IsOpen = closed == false;
+            }
         }
         catch (Exception ex)
         {
             Trace.TraceError("Invoking IConfirmNavigation or IConfirmNavigationAsync failed: {0}", ex);
+        }
+        finally
+        {
+            _isHandlingCancel = false;
         }
     }
 
@@ -499,10 +629,17 @@ public sealed class MauiBottomSheet : UIView, IEnumerable<UIView>, IReloadHandle
             return;
         }
 
-        _virtualView.Frame = isClosed ? Microsoft.Maui.Graphics.Rect.Zero : new Microsoft.Maui.Graphics.Rect(
-            _bottomSheet.Frame.X,
-            _bottomSheet.Frame.Y,
-            _bottomSheet.Frame.Width,
-            _bottomSheet.Frame.Height);
+        if (isClosed)
+        {
+            _virtualView.Frame = Microsoft.Maui.Graphics.Rect.Zero;
+            return;
+        }
+
+        Plugin.BottomSheet.Rect frame = _bottomSheet.Frame;
+        _virtualView.Frame = new Microsoft.Maui.Graphics.Rect(
+            frame.X,
+            frame.Y,
+            frame.Width,
+            frame.Height);
     }
 }
