@@ -10,7 +10,7 @@ on:
 
 env:
   Configuration: 'Release'
-  XCODE_VERSION: '27.2'
+  XCODE_VERSION: '27.3'
   ANDROID_RUNTIME_IDENTIFIER: android-x64
   iOS_RUNTIME_IDENTIFIER: iossimulator-arm64
   MACCATALYST_RUNTIME_IDENTIFIER: maccatalyst-arm64
