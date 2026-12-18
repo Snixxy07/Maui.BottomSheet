@@ -5,7 +5,7 @@
 		
 		<LegacyNETVersion>net9.0</LegacyNETVersion>
 		<NETVersion>net11.0</NETVersion>
-		<MauiVersion>11.0.10</MauiVersion>
+		<MauiVersion>11.0.20</MauiVersion>
 
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
